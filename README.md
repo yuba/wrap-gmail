@@ -16,19 +16,44 @@ Gmail の「別のアドレスから送信（外部 SMTP）」が使えなくな
 
 ## セットアップ
 
-### 1. Google OAuth クライアント
+本番の URL（`workers.dev`）はデプロイしないと分からず、Google の OAuth クライアントにはその URL が要るので、先にデプロイします。
+
+### 1. Cloudflare に最初のデプロイをする（URL を得る）
+
+```bash
+npm install
+npm run deploy
+```
+
+初回は Cloudflare へのログインと `workers.dev` サブドメインの登録を求められます。最後に出る URL（例: `https://wrap-gmail.<サブドメイン>.workers.dev`）を控えます。この時点では Google の設定がないので、開くと「GOOGLE_CLIENT_ID が設定されていません」と表示されます。
+
+### 2. Google OAuth クライアントを作る
 
 1. [Google Cloud Console](https://console.cloud.google.com/) でプロジェクトを作り、**Gmail API** を有効にする。
 2. OAuth 同意画面を設定する（ユーザーの種類は「外部」、公開ステータスは「テスト」でよい）。**テストユーザーに自分のアカウントを追加**する。
-3. 認証情報 → OAuth クライアント ID → 種類「ウェブ アプリケーション」。**承認済みの JavaScript 生成元**に使う URL を入れる（例: `http://localhost:8787`、`https://wrap-gmail.<your-subdomain>.workers.dev`）。
+3. 認証情報 → OAuth クライアント ID → 種類「ウェブ アプリケーション」。**承認済みの JavaScript 生成元**（Authorized JavaScript origins）に、手順 1 で控えた URL と、ローカル確認用の `http://localhost:8787` を入れる。パスや末尾の `/` は付けない。
 4. クライアント ID を控える（client secret は使わない）。
 
 > Gmail の読み書きに必要な `gmail.modify` は restricted scope です。自分や身内だけで使う（テストモード、最大 100 人）なら審査は不要ですが、不特定多数に公開するには Google のアプリ検証が必要です。テストモードの外部ユーザーは、同意が 7 日で切れることがあります。
 
-### 2. ローカルで動かす
+### 3. 設定を入れて再デプロイする
 
 ```bash
-npm install
+npx wrangler secret put GOOGLE_CLIENT_ID   # 手順 2 のクライアント ID
+npx wrangler secret put ALLOWED_EMAILS     # 使ってよい Google アカウント（カンマ区切り）
+```
+
+`wrangler secret put` は即時に反映されます。`ALLOWED_EMAILS` が空だと `/api/send` は全員拒否します（SMTP の踏み台にされないため）。
+
+### 4. SMTP を登録する
+
+サインイン後、左下の「SMTP 設定」にホスト・ポート・認証情報・差出人を入れます。パスワードはブラウザ内で AES-GCM 暗号化して保存され（鍵は取り出せない鍵として IndexedDB に置く）、Worker には保存されません。送信のたびに SPA が Worker へ渡し、Worker はそれを SMTP サーバーへの接続にだけ使います。
+
+### ローカルで動かす（任意）
+
+手順 2 の後なら、手元でも動かせます。
+
+```bash
 cat > .dev.vars <<'EOT'
 GOOGLE_CLIENT_ID=xxxxxxxx.apps.googleusercontent.com
 ALLOWED_EMAILS=you@gmail.com
@@ -38,20 +63,6 @@ npx wrangler dev          # http://localhost:8787
 ```
 
 画面だけを HMR で触りたいときは、`wrangler dev` を動かしたまま別のターミナルで `npm run dev:web`（`/api` は 8787 に中継される。この場合は `http://localhost:5173` も承認済み生成元に追加する）。
-
-### 3. Cloudflare にデプロイ
-
-```bash
-npx wrangler secret put GOOGLE_CLIENT_ID   # クライアント ID
-npx wrangler secret put ALLOWED_EMAILS     # 使ってよい Google アカウント（カンマ区切り）
-npm run deploy
-```
-
-`ALLOWED_EMAILS` が空だと `/api/send` は全員拒否します（SMTP の踏み台にされないため）。
-
-### 4. SMTP を登録する
-
-サインイン後、左下の「SMTP 設定」にホスト・ポート・認証情報・差出人を入れます。パスワードはブラウザ内で AES-GCM 暗号化して保存され（鍵は取り出せない鍵として IndexedDB に置く）、Worker には保存されません。送信のたびに SPA が Worker へ渡し、Worker はそれを SMTP サーバーへの接続にだけ使います。
 
 ## セキュリティ上の設計
 
