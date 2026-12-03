@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wrap-gmail",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  // worker-mailer が node:buffer 等を使うため必要
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./web/dist",
+    "not_found_handling": "single-page-application",
+    // /api/* は必ず Worker を通す。それ以外は静的アセットを直接返す
+    "run_worker_first": ["/api/*"]
+  }
+  // GOOGLE_CLIENT_ID と ALLOWED_EMAILS はここに書かず、`wrangler secret put` で設定する（README 参照）。
+  // 公開リポジトリに自分のメールアドレスを載せないため。ローカルでは .dev.vars に書く。
+}
